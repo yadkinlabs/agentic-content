@@ -1,0 +1,60 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Job {
+  id        String    @id @default(cuid())
+  type      String    // "video_meme" | "short_form" | ...
+  status    JobStatus @default(DRAFT)
+  agentId   String?   // set by gateway via x-gateway-agent-id header
+  brief     Json      // raw input from agent or user
+  estimate  Json?     // step-level cost breakdown
+  artifacts Json?     // output: R2 URLs, metadata
+  errorMsg  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  steps     JobStep[]
+}
+
+enum JobStatus {
+  DRAFT
+  ESTIMATED
+  AUTHORIZED
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETE
+  FAILED
+  CANCELLED
+}
+
+model JobStep {
+  id          String     @id @default(cuid())
+  jobId       String
+  job         Job        @relation(fields: [jobId], references: [id])
+  step        String     // "script" | "footage" | "voice" | "animation" | "video_production"
+  status      StepStatus @default(PENDING)
+  input       Json?
+  output      Json?      // artifacts from this step, passed to next
+  costCents   Int?       // actual cost in USD cents
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([jobId])
+}
+
+enum StepStatus {
+  PENDING
+  RUNNING
+  COMPLETE
+  FAILED
+  SKIPPED
+}
