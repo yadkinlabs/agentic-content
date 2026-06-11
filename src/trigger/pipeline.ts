@@ -1,4 +1,4 @@
-import { task, runs } from "@trigger.dev/sdk/v3";
+import { task } from "@trigger.dev/sdk/v3";
 import { prisma } from "@/lib/prisma";
 import type { PipelinePayload } from "@/jobs/types";
 import { scriptSkill } from "./skills/script";
@@ -6,6 +6,11 @@ import { footageSkill } from "./skills/footage";
 import { voiceSkill } from "./skills/voice";
 import { animationSkill } from "./skills/animation";
 import { videoProductionSkill } from "./skills/video-production";
+
+function unwrap<T>(result: { ok: boolean; output?: T; error?: unknown }, step: string): T {
+  if (!result.ok) throw new Error(`Step ${step} failed: ${JSON.stringify(result.error)}`);
+  return result.output as T;
+}
 
 export const pipeline = task({
   id: "content-pipeline",
@@ -17,33 +22,37 @@ export const pipeline = task({
     await prisma.job.update({ where: { id: jobId }, data: { status: "RUNNING" } });
 
     try {
-      // Steps run sequentially; each passes its output to the next.
-      // Swap for parallel where steps are independent (e.g. voice + footage).
+      const scriptOut = unwrap(
+        await scriptSkill.triggerAndWait({ jobId, brief: payload.brief }),
+        "script"
+      );
 
-      const scriptOut = await runs.triggerAndWait(scriptSkill.id, { jobId, brief: payload.brief });
-      const footageVoiceOut = await Promise.all([
-        runs.triggerAndWait(footageSkill.id, { jobId, script: scriptOut.output }),
-        runs.triggerAndWait(voiceSkill.id,   { jobId, script: scriptOut.output }),
+      const [footageOut, voiceOut] = await Promise.all([
+        footageSkill.triggerAndWait({ jobId, script: scriptOut }).then((r) => unwrap(r, "footage")),
+        voiceSkill.triggerAndWait({ jobId, script: scriptOut }).then((r) => unwrap(r, "voice")),
       ]);
 
-      const animationOut = await runs.triggerAndWait(animationSkill.id, {
-        jobId,
-        footage: footageVoiceOut[0].output,
-      });
+      const animationOut = unwrap(
+        await animationSkill.triggerAndWait({ jobId, footage: footageOut, script: scriptOut }),
+        "animation"
+      );
 
-      const finalOut = await runs.triggerAndWait(videoProductionSkill.id, {
-        jobId,
-        footage: animationOut.output,
-        voice: footageVoiceOut[1].output,
-        script: scriptOut.output,
-      });
+      const finalOut = unwrap(
+        await videoProductionSkill.triggerAndWait({
+          jobId,
+          footage: animationOut,
+          voice: voiceOut,
+          script: scriptOut,
+        }),
+        "video_production"
+      );
 
       await prisma.job.update({
         where: { id: jobId },
-        data: { status: "COMPLETE", artifacts: finalOut.output },
+        data: { status: "COMPLETE", artifacts: finalOut as unknown as object },
       });
 
-      return { jobId, status: "COMPLETE", artifacts: finalOut.output };
+      return { jobId, status: "COMPLETE", artifacts: finalOut };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await prisma.job.update({

@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
         status: "ESTIMATED",
         agentId,
         brief,
-        estimate: { steps, estimatedTotalCents, markupPct: MARKUP_PCT, expiresAt },
+        estimate: { steps, estimatedTotalCents, markupPct: MARKUP_PCT, expiresAt } as unknown as object,
       },
     });
 

@@ -35,7 +35,7 @@ export const footageSkill = task({
         response_format: "b64_json",
       });
 
-      const b64 = response.data[0].b64_json!;
+      const b64 = response.data?.[0]?.b64_json ?? "";
       const buffer = Buffer.from(b64, "base64");
       const r2Key = `jobs/${jobId}/footage/${Date.now()}.png`;
       const url = await uploadToR2(r2Key, buffer, "image/png");

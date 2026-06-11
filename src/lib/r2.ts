@@ -17,6 +17,15 @@ export async function uploadToR2(key: string, body: Buffer, contentType: string)
   return `${process.env.R2_PUBLIC_URL}/${key}`;
 }
 
+export async function downloadFromR2(key: string): Promise<Buffer> {
+  const res = await r2.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of res.Body as AsyncIterable<Uint8Array>) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 export async function signedDownloadUrl(key: string, expiresIn = 3600): Promise<string> {
   return getSignedUrl(r2, new GetObjectCommand({ Bucket: BUCKET, Key: key }), { expiresIn });
 }
